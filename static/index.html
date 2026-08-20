@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Bengaluru Traffic Congestion Predictor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root {
+    --bg: #14171a;
+    --panel: #1b1f24;
+    --panel-2: #21262c;
+    --line: #2c333a;
+    --text: #edeef0;
+    --muted: #8a919b;
+    --green: #4cd07d;
+    --amber: #e8a33d;
+    --red: #e8604c;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: 'Inter', sans-serif; }
+
+  .topbar {
+    border-bottom: 1px solid var(--line);
+    padding: 16px 24px;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    position: relative;
+    z-index: 500;
+    background: var(--bg);
+  }
+  .topbar .brand { font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 19px; letter-spacing: -0.01em; }
+  .topbar .brand .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--green); margin-right: 10px; box-shadow: 0 0 8px var(--green); }
+  .topbar .sub { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--muted); letter-spacing: 0.02em; }
+
+  .app { display: flex; height: calc(100vh - 57px); }
+
+  #map { flex: 1; width: 100%; height: 100%; background: #0d0f11; }
+
+  .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9); }
+  .leaflet-container { background: #0d0f11; }
+  .leaflet-popup-content-wrapper { background: var(--panel); color: var(--text); border-radius: 8px; }
+  .leaflet-popup-tip { background: var(--panel); }
+  .leaflet-popup-content { font-family: 'Inter', sans-serif; font-size: 13px; margin: 12px 14px; }
+  .leaflet-popup-content b { font-family: 'Space Grotesk', sans-serif; }
+
+  .sidebar {
+    width: 380px;
+    flex-shrink: 0;
+    background: var(--panel);
+    border-left: 1px solid var(--line);
+    overflow-y: auto;
+    padding: 24px;
+  }
+
+  .panel-section { margin-bottom: 24px; }
+  .panel-section h2 {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 13px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.06em; color: var(--muted); margin: 0 0 16px;
+  }
+
+  .placeholder-card {
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 20px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .selected-area-name { font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 700; margin-bottom: 4px; }
+  .selected-area-tag { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--muted); margin-bottom: 18px; }
+
+  .field { margin-bottom: 16px; }
+  .field label { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 7px; font-family: 'JetBrains Mono', monospace; }
+  .field label .val { color: var(--text); font-weight: 500; }
+  input[type="range"] { width: 100%; -webkit-appearance: none; height: 4px; border-radius: 2px; background: var(--line); outline: none; }
+  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%; background: var(--green); cursor: pointer; border: 2px solid var(--bg); }
+
+  .predict-btn {
+    width: 100%; padding: 13px; background: var(--green); color: #0c1210;
+    border: none; border-radius: 8px; font-family: 'Space Grotesk', sans-serif;
+    font-weight: 700; font-size: 13px; letter-spacing: 0.02em; cursor: pointer;
+    margin-top: 6px; transition: opacity 0.15s ease, transform 0.1s ease;
+  }
+  .predict-btn:hover { opacity: 0.9; }
+  .predict-btn:active { transform: scale(0.98); }
+  .predict-btn:disabled { opacity: 0.5; cursor: default; }
+
+  .gauge-row { display: flex; align-items: center; gap: 20px; margin-top: 6px; }
+  .gauge-wrap { position: relative; width: 130px; height: 130px; flex-shrink: 0; }
+  .gauge-wrap svg { width: 100%; height: 100%; }
+  .gauge-readout { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; }
+  .gauge-readout .num { font-family: 'Space Grotesk', sans-serif; font-size: 30px; font-weight: 700; line-height: 1; }
+  .gauge-readout .lbl { font-family: 'JetBrains Mono', monospace; font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.07em; margin-top: 2px; }
+  .gauge-status { font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 600; margin-bottom: 6px; }
+  .gauge-desc { color: var(--muted); font-size: 12.5px; line-height: 1.5; margin: 0; }
+
+  .scenario-list { display: flex; flex-direction: column; gap: 10px; }
+  .scenario-card { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; }
+  .scenario-card .title { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--muted); }
+  .scenario-card .change { font-family: 'Space Grotesk', sans-serif; font-size: 17px; font-weight: 700; }
+  .scenario-card .change.down { color: var(--green); }
+  .scenario-card .change.up { color: var(--red); }
+  .scenario-card .change.flat { color: var(--muted); }
+
+  .legend {
+    position: absolute; bottom: 24px; left: 24px; z-index: 400;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 12px 16px; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--muted);
+  }
+  .legend .row { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+  .legend .row:first-of-type { margin-top: 8px; }
+  .legend .swatch { width: 10px; height: 10px; border-radius: 50%; }
+
+  ::-webkit-scrollbar { width: 8px; }
+  ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand"><span class="dot"></span>Bengaluru Congestion Decision-Support System</div>
+  <div class="sub">Traffic authority planning tool // XGBoost R²=0.964 // select a corridor</div>
+</div>
+
+<div class="app">
+  <div style="flex:1; position:relative; height:100%;">
+    <div id="map"></div>
+    <div class="legend">
+      <div style="color: var(--text); font-weight: 600;">Avg. Congestion</div>
+      <div class="row"><span class="swatch" style="background:#4cd07d"></span> Low (&lt; 40)</div>
+      <div class="row"><span class="swatch" style="background:#e8a33d"></span> Moderate (40–70)</div>
+      <div class="row"><span class="swatch" style="background:#e8604c"></span> Heavy (&gt; 70)</div>
+    </div>
+  </div>
+
+  <div class="sidebar" id="sidebar">
+    <div class="panel-section">
+      <h2>Selected Area</h2>
+      <div id="areaBlock">
+        <div class="placeholder-card">Click a marker on the map to load that area's traffic profile and run a live prediction.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const API_BASE = window.location.origin;
+  let currentArea = null;
+
+  const map = L.map('map', { zoomControl: true }).setView([12.9716, 77.5946], 12);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors',
+    maxZoom: 18,
+  }).addTo(map);
+
+  function congestionColor(v) {
+    if (v >= 70) return '#e8604c';
+    if (v >= 40) return '#e8a33d';
+    return '#4cd07d';
+  }
+
+  async function loadAreas() {
+    const res = await fetch(`${API_BASE}/areas`);
+    const data = await res.json();
+    if (!data.areas || data.areas.length === 0) {
+      document.getElementById('areaBlock').innerHTML =
+        '<div class="placeholder-card">No area data available. Make sure the dataset has an Area Name column and retrain the model.</div>';
+      return;
+    }
+    data.areas.forEach(area => {
+      const marker = L.circleMarker([area.lat, area.lon], {
+        radius: 10,
+        fillColor: congestionColor(area.avg_congestion),
+        color: '#0d0f11',
+        weight: 2,
+        fillOpacity: 0.9,
+      }).addTo(map);
+
+      marker.bindPopup(`<b>${area.name}</b><br>Avg congestion: ${area.avg_congestion}<br>Avg speed: ${area.avg_speed} km/h`);
+      marker.on('click', () => selectArea(area));
+    });
+  }
+
+  function selectArea(area) {
+    currentArea = area;
+    document.getElementById('areaBlock').innerHTML = `
+      <div class="selected-area-name">${area.name}</div>
+      <div class="selected-area-tag">baseline avg congestion: ${area.avg_congestion}</div>
+
+      <div class="field">
+        <label>Traffic Volume <span class="val" id="volVal">${Math.round(area.avg_traffic_volume)}</span></label>
+        <input type="range" id="volume" min="500" max="65000" step="50" value="${area.avg_traffic_volume}">
+      </div>
+      <div class="field">
+        <label>Average Speed (km/h) <span class="val" id="speedVal">${area.avg_speed}</span></label>
+        <input type="range" id="speed" min="3" max="80" step="1" value="${area.avg_speed}">
+      </div>
+      <div class="field">
+        <label>Travel Time Index <span class="val" id="ttiVal">${area.avg_travel_time_index}</span></label>
+        <input type="range" id="tti" min="1.0" max="4.0" step="0.1" value="${area.avg_travel_time_index}">
+      </div>
+      <div class="field">
+        <label>Public Transport Usage <span class="val" id="ptVal">${area.avg_public_transport_usage}</span></label>
+        <input type="range" id="pt" min="0" max="100" step="1" value="${area.avg_public_transport_usage}">
+      </div>
+
+      <button class="predict-btn" id="predictBtn">Run Prediction</button>
+
+      <div id="resultsBlock" style="margin-top:22px;"></div>
+    `;
+
+    ['volume','speed','tti','pt'].forEach(id => {
+      const el = document.getElementById(id);
+      const lbl = document.getElementById(id === 'volume' ? 'volVal' : id === 'speed' ? 'speedVal' : id === 'tti' ? 'ttiVal' : 'ptVal');
+      el.addEventListener('input', () => lbl.textContent = el.value);
+    });
+
+    document.getElementById('predictBtn').addEventListener('click', runPrediction);
+  }
+
+  function currentInput() {
+    return {
+      traffic_volume: parseFloat(document.getElementById('volume').value),
+      average_speed: parseFloat(document.getElementById('speed').value),
+      travel_time_index: parseFloat(document.getElementById('tti').value),
+      public_transport_usage: parseFloat(document.getElementById('pt').value),
+    };
+  }
+
+  function gaugeSVG(value) {
+    const clamped = Math.max(0, Math.min(100, value));
+    const circumference = 340;
+    const offset = circumference - (circumference * clamped / 100);
+    const color = congestionColor(clamped);
+    let status = 'Within capacity', desc = 'Corridor operating below intervention threshold. Routine monitoring sufficient.';
+    if (clamped >= 70) { status = 'Intervention priority'; desc = 'Exceeds critical threshold. Candidate for corridor-level demand management or capacity review.'; }
+    else if (clamped >= 40) { status = 'Monitor closely'; desc = 'Approaching capacity stress. Warrants scheduled review and demand-management assessment.'; }
+
+    return `
+      <div class="gauge-row">
+        <div class="gauge-wrap">
+          <svg viewBox="0 0 130 130">
+            <circle cx="65" cy="65" r="54" fill="none" stroke="#2c333a" stroke-width="11"/>
+            <circle cx="65" cy="65" r="54" fill="none" stroke="${color}" stroke-width="11"
+                    stroke-linecap="round" stroke-dasharray="${circumference}" stroke-dashoffset="${offset}"
+                    transform="rotate(-90 65 65)"/>
+          </svg>
+          <div class="gauge-readout">
+            <div class="num">${clamped.toFixed(1)}</div>
+            <div class="lbl">congestion</div>
+          </div>
+        </div>
+        <div>
+          <div class="gauge-status" style="color:${color}">${status}</div>
+          <p class="gauge-desc">${desc}</p>
+        </div>
+      </div>
+    `;
+  }
+
+  function scenarioCardsHTML(scenarios) {
+    const names = { bus_lane_priority: 'Bus lane priority', transit_improvement: 'Transit improvement', carpool_adoption: 'Carpool adoption' };
+    let html = '<div class="scenario-list">';
+    Object.entries(scenarios).forEach(([key, data]) => {
+      const pct = data.pct_change_vs_baseline;
+      const dirClass = pct < -0.1 ? 'down' : (pct > 0.1 ? 'up' : 'flat');
+      const sign = pct > 0 ? '+' : '';
+      html += `
+        <div class="scenario-card">
+          <span class="title">${names[key] || key}</span>
+          <span class="change ${dirClass}">${sign}${pct}%</span>
+        </div>`;
+    });
+    html += '</div>';
+    return html;
+  }
+
+  async function runPrediction() {
+    const btn = document.getElementById('predictBtn');
+    btn.textContent = 'Running...';
+    btn.disabled = true;
+    try {
+      const input = currentInput();
+
+      const predRes = await fetch(`${API_BASE}/predict`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(input)
+      });
+      const predData = await predRes.json();
+
+      const simRes = await fetch(`${API_BASE}/simulate_policy`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(input)
+      });
+      const simData = await simRes.json();
+
+      document.getElementById('resultsBlock').innerHTML = `
+        <h2 style="font-family:'Space Grotesk',sans-serif;font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin:0 0 14px;">Prediction</h2>
+        ${gaugeSVG(predData.predicted_congestion)}
+        <h2 style="font-family:'Space Grotesk',sans-serif;font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin:22px 0 14px;">Policy Simulation</h2>
+        ${scenarioCardsHTML(simData.scenarios)}
+        <div style="margin-top:14px;font-size:11.5px;color:var(--muted);line-height:1.55;border-left:2px solid var(--line);padding-left:10px;">
+          Model-based estimates derived from learned historical patterns. These are not causal
+          effect estimates and do not substitute for field trials or before/after deployment studies.
+        </div>
+      `;
+    } catch (err) {
+      document.getElementById('resultsBlock').innerHTML =
+        '<div class="placeholder-card">Could not reach the prediction API. Make sure uvicorn is running.</div>';
+      console.error(err);
+    } finally {
+      btn.textContent = 'Run Prediction';
+      btn.disabled = false;
+    }
+  }
+
+  loadAreas();
+  setTimeout(() => map.invalidateSize(), 100);
+</script>
+
+</body>
+</html>
